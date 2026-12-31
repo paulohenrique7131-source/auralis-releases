@@ -1,0 +1,48 @@
+name: Seguir a liberação da Central
+
+# Quando o dono libera uma versão para todos na Central, ela vira a "latest" daqui.
+# É só isso que os apps até a 1.4.11 olham. O GitHub pode atrasar o horário marcado.
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  push:
+    branches: [main]
+    paths: ["central/**", ".github/workflows/central-libera.yml"]
+  workflow_dispatch:
+    inputs:
+      so_mostrar:
+        description: Só mostrar o que faria, sem mudar nada
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: central-libera
+  cancel-in-progress: false
+
+jobs:
+  alinhar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Testar as regras
+        run: node --test central/alinhar.test.mjs
+      - name: Deixar como atual a versão liberada para todos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SO_MOSTRAR: ${{ inputs.so_mostrar || false }}
+          CENTRAL_URL: https://eecxhmfvzrxvgsybuggk.supabase.co/rest/v1/rpc/versao_para_todos
+          # Chave pública, a mesma que já vai dentro do app: sozinha só lê o que é aberto.
+          CENTRAL_CHAVE: sb_publishable_xOZZfkKm_O3Hpg71usgWHw_9I9UCbZJ
+        run: node central/alinhar.mjs
+      - name: Não deixar o GitHub desligar o horário após 60 dias sem mudanças
+        if: always() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/central-libera.yml/enable"
